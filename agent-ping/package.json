@@ -1,0 +1,17 @@
+{
+  "name": "agent-ping",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Phone notifications for when an AI agent finishes its work (Arena Agent Mode, Claude Code, scripts, anything that can POST).",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test test/*.mjs",
+    "icons": "node scripts/make-icons.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "license": "MIT"
+}
