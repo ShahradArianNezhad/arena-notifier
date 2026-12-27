@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Agent Ping">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect x="23" y="23" width="466" height="466" rx="120" fill="url(#g)"/>
+  <circle cx="215" cy="297" r="38" fill="#fff"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round">
+    <path d="M215 195 A102 102 0 0 1 317 297" stroke-width="19"/>
+    <path d="M215 134 A163 163 0 0 1 378 297" stroke-width="17"/>
+    <path d="M215 73 A224 224 0 0 1 439 297" stroke-width="15"/>
+  </g>
+</svg>

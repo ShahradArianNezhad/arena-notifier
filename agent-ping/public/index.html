@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Agent Ping — know the moment your agent is done</title>
+  <meta name="description" content="Phone notifications for when an AI agent finishes its work." />
+  <meta name="theme-color" content="#08080c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Agent Ping" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="glow"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">🔔</div>
+      <div>
+        <h1>Agent Ping</h1>
+        <p>your agents call · your phone buzzes</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="conn" class="pill pill--bad">connecting…</span>
+      <button id="installBtn" class="btn btn--ghost hidden">Install app</button>
+      <button id="testAll" class="btn btn--primary">Send test</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2 class="hero-title">Stop babysitting the spinner.</h2>
+      <p class="hero-sub">
+        A tiny self-hosted notifier. An agent finishes → it POSTs to your personal URL → your phone buzzes
+        with the title, the summary and a link back. No accounts, no cloud, no dependencies.
+      </p>
+      <div class="copyrow">
+        <code id="hookUrl">loading…</code>
+        <button class="btn btn--ghost" data-copy="hookUrl">Copy</button>
+      </div>
+      <p class="hint hidden" id="lanHint"></p>
+      <div class="row">
+        <button id="rotateKey" class="btn btn--tiny">Rotate key</button>
+        <span class="muted small">Rotating invalidates every trigger you already wired up.</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Channels</h2>
+      <div id="channels" class="channels"></div>
+    </section>
+
+    <section class="grid-feed">
+      <div class="card">
+        <div class="card-head">
+          <h2>Live feed</h2>
+          <div class="row" style="margin: 0">
+            <button id="clearEvents" class="btn btn--tiny">Clear</button>
+          </div>
+        </div>
+        <ul id="feed" class="feed"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Connect an agent</h2>
+        <div class="tabs" id="tabs">
+          <button class="tab active" data-tab="arena">Arena</button>
+          <button class="tab" data-tab="curl">curl</button>
+          <button class="tab" data-tab="cli">Local agents</button>
+          <button class="tab" data-tab="other">Anything else</button>
+        </div>
+        <div class="snippet" id="snippet"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Agent Ping runs on your machine · data in <code id="dataDir">./data</code> · nothing leaves it except the notifications you enable.
+  </footer>
+
+  <div class="toasts" id="toasts"></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
