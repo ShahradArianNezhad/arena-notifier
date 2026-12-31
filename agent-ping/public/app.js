@@ -104,6 +104,7 @@ const FIELD_META = {
   webhookUrl: { label: 'Webhook URL', placeholder: 'https://…', secret: true },
   user: { label: 'User key', placeholder: 'u…', secret: false },
   url: { label: 'URL', placeholder: 'https://…', secret: false },
+  proxy: { label: 'Proxy (all ntfy traffic)', placeholder: 'socks5://127.0.0.1:10808 — “off” connects directly', secret: false },
 };
 
 function channelCard(name) {
@@ -307,7 +308,8 @@ function snippets(tab) {
         <button class="btn btn--ghost" data-copy-text="/arena.user.js">Copy script URL</button>
       </div>
       <p class="small" style="color:var(--dim)">Detects the “stop generating” state, ignores short pauses, and never
-      pings twice for the same message. Manual ping: <code>Ctrl/Cmd + Shift + P</code>.</p>
+      pings twice for the same message. Opening or switching chats doesn’t ping — the watcher waits for the page to
+      settle first. Manual ping: <code>Ctrl/Cmd + Shift + P</code>.</p>
     `;
   }
   if (tab === 'curl') {

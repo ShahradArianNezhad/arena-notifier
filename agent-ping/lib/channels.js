@@ -1,6 +1,7 @@
 import { clampText, escapeHtml, truncateMiddle } from './util.js';
 import { getConfig } from './store.js';
 import { sendWebPush } from './push.js';
+import { parseProxy, proxiedRequest } from './proxy.js';
 
 const TIMEOUT_MS = 12000;
 
@@ -14,8 +15,8 @@ export const CHANNEL_HELP = {
   },
   ntfy: {
     name: 'ntfy',
-    hint: 'Free push without installing this app. Install the “ntfy” app on your phone, subscribe to your topic, and notifications arrive through it.',
-    fields: ['baseUrl', 'topic', 'token'],
+    hint: 'Free push without installing this app. Install the “ntfy” app on your phone, subscribe to your topic, and notifications arrive through it. All ntfy traffic is sent through the proxy below — set it to “off” to connect directly.',
+    fields: ['baseUrl', 'topic', 'token', 'proxy'],
   },
   telegram: {
     name: 'Telegram',
@@ -61,15 +62,36 @@ function fullText(notification) {
   return [title, body, url && `→ ${url}`].filter(Boolean).join('\n');
 }
 
-async function post(url, { headers = {}, body, method = 'POST' } = {}) {
-  const res = await fetch(url, {
-    method,
-    headers,
-    body,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  const raw = await res.text().catch(() => '');
-  return { ok: res.ok, status: res.status, body: raw };
+/**
+ * POST somewhere and report `{ ok, status, body }`.
+ * With a `proxy` the request goes through lib/proxy.js instead of `fetch`, because
+ * Node's fetch cannot use a proxy without an undici dependency.
+ */
+async function post(url, { headers = {}, body, method = 'POST', proxy = '', timeoutMs = TIMEOUT_MS } = {}) {
+  const via = parseProxy(proxy);
+  if (!via) {
+    const res = await fetch(url, {
+      method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const raw = await res.text().catch(() => '');
+    return { ok: res.ok, status: res.status, body: raw };
+  }
+
+  const res = await proxiedRequest(url, { method, headers, body, proxy: via, timeoutMs });
+  return { ok: res.ok, status: res.status, body: res.body };
+}
+
+/**
+ * Which proxy ntfy traffic uses. `AGENTPING_NTFY_PROXY` wins over the dashboard
+ * value, so a deployment can force it (or force a direct connection with
+ * `AGENTPING_NTFY_PROXY=off`). Empty/`off` means: connect directly.
+ */
+export function ntfyProxy(channelConfig = {}) {
+  const fromEnv = process.env.AGENTPING_NTFY_PROXY;
+  return String(fromEnv !== undefined ? fromEnv : channelConfig?.proxy ?? '').trim();
 }
 
 async function sendNtfy(cfg, notification) {
@@ -89,9 +111,11 @@ async function sendNtfy(cfg, notification) {
       .filter(Boolean),
   };
   if (url) payload.click = url;
-  const res = await post(base, { headers, body: JSON.stringify(payload) });
+  const proxy = ntfyProxy(cfg);
+  const res = await post(base, { headers, body: JSON.stringify(payload), proxy });
   if (!res.ok) throw new Error(`ntfy ${res.status}: ${clampText(res.body, 200)}`);
-  return `topic ${cfg.topic}`;
+  const via = parseProxy(proxy);
+  return via ? `topic ${cfg.topic} via ${via.label}` : `topic ${cfg.topic}`;
 }
 
 async function sendTelegram(cfg, notification) {

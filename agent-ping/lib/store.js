@@ -33,6 +33,8 @@ function defaults() {
         token: '',
         priority: 4,
         tags: 'bell',
+        // Every ntfy request is sent through this proxy; "off" means direct.
+        proxy: 'socks5://127.0.0.1:10808',
       },
       telegram: { enabled: false, label: 'Telegram', botToken: '', chatId: '' },
       discord: { enabled: false, label: 'Discord', webhookUrl: '' },

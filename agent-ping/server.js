@@ -16,7 +16,8 @@ import {
   updateConfig,
   updateEvent,
 } from './lib/store.js';
-import { CHANNEL_HELP, CHANNEL_NAMES, deliver, testChannel } from './lib/channels.js';
+import { CHANNEL_HELP, CHANNEL_NAMES, deliver, ntfyProxy, testChannel } from './lib/channels.js';
+import { parseProxy } from './lib/proxy.js';
 import { ensureVapid, registerSubscription, unregisterSubscription } from './lib/push.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -478,6 +479,8 @@ server.listen(PORT, HOST, () => {
     .filter(([, c]) => c.enabled)
     .map(([name]) => name);
   console.log(`  \x1b[90mchannels \x1b[0m  ${enabled.join(', ') || 'none enabled yet — open the dashboard'}`);
+  const ntfyVia = parseProxy(ntfyProxy(cfg.channels?.ntfy));
+  if (ntfyVia) console.log(`  \x1b[90mntfy via \x1b[0m  ${ntfyVia.label}${enabled.includes('ntfy') ? '' : ' (ntfy not enabled yet)'}`);
   console.log('');
   if (hostOf(displayHost) === 'localhost' || hostOf(displayHost) === '127.0.0.1') {
     const lans = lanAddresses();
