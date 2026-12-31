@@ -104,6 +104,7 @@ const FIELD_META = {
   webhookUrl: { label: 'Webhook URL', placeholder: 'https://…', secret: true },
   user: { label: 'User key', placeholder: 'u…', secret: false },
   url: { label: 'URL', placeholder: 'https://…', secret: false },
+  proxy: { label: 'Proxy (all ntfy traffic)', placeholder: 'socks5://127.0.0.1:10808 — “off” connects directly', secret: false },
 };
 
 function channelCard(name) {

@@ -34,8 +34,14 @@ and a floating "working / idle / sent" badge on the page.
 ## Quickstart (60 seconds)
 
 ```bash
+./start.sh              # from the repo root — no install step, no dependencies
+```
+
+or directly:
+
+```bash
 cd agent-ping
-node server.js          # no install step, no dependencies
+node server.js
 ```
 
 Open <http://localhost:8787>. The dashboard shows your personal ping URL:
@@ -77,6 +83,26 @@ means *the phone itself*, not your laptop's LAN IP). So:
   then open that HTTPS URL on your phone, *Add to Home Screen*, tap **Enable**. iOS 16.4+ only allows
   push for apps added to the home screen — Agent Ping detects this and tells you.
 - `Dockerfile` is included if you'd rather run it on a small VPS/Fly/Render with a real domain.
+
+### ntfy goes through a proxy
+
+Every ntfy request — publishing a notification and the dashboard's **Test** button — is sent through a
+proxy, by default `socks5://127.0.0.1:10808` (where a local v2ray/Clash-style client usually listens).
+Change it on the ntfy card in the dashboard, or with `AGENTPING_NTFY_PROXY`:
+
+| Value | Meaning |
+| --- | --- |
+| `socks5://127.0.0.1:10808` | default. SOCKS5, with DNS resolved by the proxy, not by you |
+| `http://127.0.0.1:10809` | HTTP proxy: `CONNECT` for https targets, absolute-form for http |
+| `socks5://user:pass@host:port` | SOCKS5 with username/password auth |
+| `off` (or empty) | connect directly |
+
+A bare `host:port` means SOCKS5. If that port turns out to speak HTTP instead (the 10808/10809 mix-up),
+Agent Ping notices the failed handshake and retries it as a CONNECT proxy.
+
+Only ntfy is proxied; the other channels connect directly. A proxy that is down is never silent: the
+dashboard feed shows the ntfy delivery error with the proxy named in it
+(`socks5://127.0.0.1:10808: cannot reach …`), and the notification is still recorded.
 
 ---
 
@@ -203,6 +229,9 @@ Payload fields: `title`, `body` (or `text`/`message`), `source`, `status` (`done
 - **Quiet hours** (`prefs.quietHours.enabled`): pings are recorded in the feed but not delivered.
 - **Delivery report**: every event stores per-channel success/error, visible in the dashboard and on hover.
 - **Expired push subscriptions** (404/410 from the push service) are pruned automatically.
+- **ntfy via proxy**: ntfy requests are tunnelled through `channels.ntfy.proxy`
+  (`AGENTPING_NTFY_PROXY` overrides it, `off` disables it). Implemented in `lib/proxy.js`, so no
+  dependency is needed for proxy support.
 
 ---
 
@@ -217,6 +246,7 @@ Environment variables:
 | `AGENTPING_DATA` | `./data` | Where config + events live |
 | `AGENTPING_DASHBOARD_TOKEN` | – | Require a token for the dashboard (nice if you expose it) |
 | `PUBLIC_URL` | derived from the request | Base URL used in the userscript/CLI |
+| `AGENTPING_NTFY_PROXY` | `socks5://127.0.0.1:10808` | Proxy for all ntfy traffic; overrides the dashboard value. `off` = direct |
 | `AGENTPING_ALLOW_ORIGINS` | – | Extra allowed origins for the dashboard |
 
 Keep `AGENTPING_DASHBOARD_TOKEN` set if you put this behind a public URL, and prefer a tunnel with its
@@ -227,7 +257,7 @@ own access control. The webhook key is a secret in the URL — anyone who has it
 ## Tests
 
 ```bash
-npm test        # 37 tests: crypto, API, channels, CLI, dedupe, quiet hours, userscript detection
+npm test        # 59 tests: crypto, API, channels, proxy, CLI, dedupe, quiet hours, userscript detection
 ```
 
 The push test spins up a fake push service, then **decrypts the body the server sent** using the
@@ -242,9 +272,16 @@ was already going when you opened the chat, a run whose Stop marker outlives the
 fired before the page settled, the first message of a new chat (which rewrites the URL), a second run
 after the cooldown, and the manual ping/hotkey.
 
+`test/proxy.mjs` starts real (fake) proxies — a SOCKS5 server, an HTTP CONNECT proxy, a proxy that
+answers garbage with 400, one that stays silent — and pushes requests through them, including TLS on
+top of a tunnel against a self-signed certificate minted with `openssl` at test time. Then
+`test/test.mjs` points the whole app at them and checks that an ntfy notification really arrives
+*through* the proxy, that `off` really connects directly, and that a dead proxy shows up as a delivery
+error instead of a hang.
+
 What is *not* tested here: a real FCM/APNs/Mozilla delivery to a physical device (needs outbound
-internet and a live subscription), and real Telegram/ntfy credentials. Those are covered by the
-dashboard's **Test** buttons.
+internet and a live subscription), real Telegram/ntfy credentials, and a real SOCKS5 server such as
+v2ray or Clash. Those are covered by the dashboard's **Test** buttons.
 
 ---
 
@@ -253,7 +290,10 @@ dashboard's **Test** buttons.
 - `server.js` — one file: routing, SSE, static files, same-origin guard, webhook, fan-out.
 - `lib/push.js` — Web Push in pure `node:crypto`: VAPID (ES256 JWT) + RFC 8291 `aes128gcm` encryption.
 - `lib/channels.js` — ntfy, Telegram, Discord, Slack, Pushover, generic webhook, console.
+- `lib/proxy.js` — SOCKS5 + HTTP CONNECT over `node:net`/`node:tls`, and a hand-written HTTP/1.1
+  request on the tunnel: proxy support for ntfy without taking a dependency on undici.
 - `lib/store.js` — JSON-file persistence with atomic writes.
 - `public/` — dashboard, PWA manifest, service worker, icons (generated by `npm run icons`).
 - `triggers/` — Arena userscript and the CLI wrapper.
-- `test/` — server + Web Push integration tests, and a fake-DOM harness that runs the userscript.
+- `test/` — server + Web Push integration tests, proxy tests against fake SOCKS5/HTTP proxies, and a
+  fake-DOM harness that runs the userscript.

@@ -10,6 +10,8 @@ import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { encryptPayload, decryptPayload, rawPublicKey, publicKeyFromRaw } from '../lib/push.js';
+import { parseProxy } from '../lib/proxy.js';
+import { startSocks5Proxy, startTarget } from './helpers/proxy-fakes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -107,6 +109,8 @@ let pushServer;
 let webhookServer;
 let appProc;
 let sub;
+let ntfyProxyServer;
+let ntfyTarget;
 
 before(async () => {
   pushServer = await listen(async (req, res) => {
@@ -152,6 +156,8 @@ after(async () => {
   appProc?.kill('SIGTERM');
   pushServer?.close();
   webhookServer?.close();
+  await ntfyProxyServer?.close();
+  await ntfyTarget?.close();
   await new Promise((r) => setTimeout(r, 150));
   fs.rmSync(tmpData, { recursive: true, force: true });
 });
@@ -390,6 +396,113 @@ test('cli: `ping` and `run` notify with exit status and duration', async () => {
   const failed = received.webhook.map((w) => JSON.parse(w.body)).find((p) => /exit 3/.test(p.title));
   assert.equal(failed.status, 'error');
   assert.match(failed.body, /in \d+s/);
+});
+
+/* ------------------------------------------------------------- ntfy + proxy */
+
+test('ntfy is set to use the local SOCKS5 proxy on 10808 by default', async () => {
+  const state = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(state.config.channels.ntfy.proxy, 'socks5://127.0.0.1:10808');
+});
+
+test('every ntfy request goes through the configured proxy', async () => {
+  ntfyProxyServer = await startSocks5Proxy();
+  ntfyTarget = await startTarget();
+  await configure({
+    channels: {
+      ntfy: {
+        enabled: true,
+        baseUrl: ntfyTarget.url(),
+        topic: 'agent-ping-test',
+        token: 'tk_test',
+        proxy: `socks5://127.0.0.1:${ntfyProxyServer.port}`,
+      },
+    },
+  });
+
+  const res = await ping({
+    title: 'Via proxy',
+    body: 'ntfy through socks5',
+    source: 'ntfy-test',
+    url: 'https://example.com/run/1',
+  });
+  assert.equal(res.status, 202);
+  const { id } = await res.json();
+  await new Promise((r) => setTimeout(r, 400));
+
+  // The fake ntfy server saw one publish…
+  assert.equal(ntfyTarget.requests.length, 1);
+  const sent = ntfyTarget.requests[0];
+  const payload = JSON.parse(sent.body);
+  assert.equal(payload.topic, 'agent-ping-test');
+  assert.equal(payload.title, 'Via proxy');
+  assert.match(payload.message, /ntfy through socks5/);
+  assert.match(payload.message, /https:\/\/example\.com\/run\/1/);
+  assert.equal(payload.priority, 4);
+  assert.equal(sent.headers.authorization, 'Bearer tk_test');
+
+  // …and it got there through the proxy, not around it.
+  assert.deepEqual(ntfyProxyServer.connects.at(-1), { host: '127.0.0.1', port: ntfyTarget.port });
+
+  const state = await (await fetch(`${base}/api/state`)).json();
+  const report = state.events.find((e) => e.id === id).delivered.find((d) => d.channel === 'ntfy');
+  assert.equal(report.ok, true, report.error);
+  assert.match(report.detail, new RegExp(`via socks5://127\\.0\\.0\\.1:${ntfyProxyServer.port}`));
+});
+
+test('ntfy connects directly when the proxy is turned off', async () => {
+  await configure({ channels: { ntfy: { enabled: true, proxy: 'off' } } });
+  const connectsBefore = ntfyProxyServer.connects.length;
+
+  const res = await ping({ title: 'Direct', source: 'ntfy-test' });
+  assert.equal(res.status, 202);
+  const { id } = await res.json();
+  await new Promise((r) => setTimeout(r, 400));
+
+  assert.equal(ntfyTarget.requests.length, 2, 'the publish reached ntfy');
+  assert.equal(JSON.parse(ntfyTarget.requests[1].body).title, 'Direct');
+  assert.equal(ntfyProxyServer.connects.length, connectsBefore, 'the proxy was never touched');
+
+  const state = await (await fetch(`${base}/api/state`)).json();
+  const report = state.events.find((e) => e.id === id).delivered.find((d) => d.channel === 'ntfy');
+  assert.equal(report.ok, true, report.error);
+  assert.equal(report.detail, 'topic agent-ping-test');
+});
+
+test('an unreachable ntfy proxy is reported in the feed, not hung on', async () => {
+  const dead = await startSocks5Proxy();
+  const deadPort = dead.port;
+  await dead.close();
+  await configure({ channels: { ntfy: { enabled: true, proxy: `socks5://127.0.0.1:${deadPort}` } } });
+
+  const res = await ping({ title: 'Proxy down', source: 'ntfy-test' });
+  assert.equal(res.status, 202, 'the ping is still accepted and recorded');
+  const { id } = await res.json();
+  await new Promise((r) => setTimeout(r, 500));
+
+  const state = await (await fetch(`${base}/api/state`)).json();
+  const report = state.events.find((e) => e.id === id).delivered.find((d) => d.channel === 'ntfy');
+  assert.equal(report.ok, false);
+  assert.match(report.error, new RegExp(`socks5://127\\.0\\.0\\.1:${deadPort}`));
+  assert.match(report.error, /cannot reach|ECONNREFUSED/);
+  assert.equal(ntfyTarget.requests.length, 2, 'nothing reached ntfy');
+
+  await configure({ channels: { ntfy: { enabled: false } } });
+});
+
+test('AGENTPING_NTFY_PROXY overrides the dashboard setting', async () => {
+  const { ntfyProxy } = await import('../lib/channels.js');
+  assert.equal(ntfyProxy({ proxy: 'socks5://127.0.0.1:10808' }), 'socks5://127.0.0.1:10808');
+  assert.equal(ntfyProxy({}), '');
+
+  process.env.AGENTPING_NTFY_PROXY = 'off';
+  assert.equal(parseProxy(ntfyProxy({ proxy: 'socks5://127.0.0.1:10808' })), null, 'the env can force a direct connection');
+
+  process.env.AGENTPING_NTFY_PROXY = 'http://127.0.0.1:10809';
+  assert.equal(ntfyProxy({ proxy: 'socks5://127.0.0.1:10808' }), 'http://127.0.0.1:10809');
+
+  delete process.env.AGENTPING_NTFY_PROXY;
+  assert.equal(ntfyProxy({ proxy: 'socks5://127.0.0.1:10808' }), 'socks5://127.0.0.1:10808');
 });
 
 test('rotating the key invalidates old ping URLs', async () => {
