@@ -21,7 +21,7 @@ be *told* by Arena that a run ended. So Agent Ping ships the three things that a
 
 | Trigger | How it works | Reliability |
 | --- | --- | --- |
-| **Arena userscript** (recommended) | A ~350-line userscript runs in the browser tab where you use arena.ai. It watches the page, notices when the agent stops working (streaming stopped, Stop button gone, page quiet for 5 s) and pings your server. | Works today. Detection is heuristic, so it can double-ping if a run goes silent for a long time mid-way — tune `quietSec`. |
+| **Arena userscript** (recommended) | A ~520-line userscript runs in the browser tab where you use arena.ai. It watches the page, notices when the agent stops working (streaming stopped, Stop button gone, page quiet for 5 s) and pings your server. Rendering a chat doesn't count: the watcher only arms once the page has settled after a load or a chat switch. | Works today. Detection is heuristic, so it can double-ping if a run goes silent for a long time mid-way — tune `quietSec`. |
 | **Local agent hooks** | Claude Code / Codex / any CLI agent fires a shell hook when it stops; the hook is one `curl`. | Rock solid, since the agent itself tells you. |
 | **Anything you control** | CI, cron, `npm run build`, a Python script, an iPhone Shortcut, Home Assistant. | Rock solid. |
 
@@ -87,13 +87,39 @@ means *the phone itself*, not your laptop's LAN IP). So:
 1. Install [Tampermonkey](https://www.tampermonkey.net/) (or Violentmonkey) in the browser you use for arena.ai.
 2. In the dashboard → **Connect an agent → Arena**, press **Open userscript**. Your ping URL is already
    baked in — press *Install*.
-3. Reload the arena.ai tab. A small badge appears bottom-right: `arena` → `working` → `sent`.
+3. Reload the arena.ai tab. A small badge appears bottom-right: `loading` → `arena` → `working` → `sent`.
 
 Badge behaviour: **click** = ping now, **alt-click / right-click** = settings (ping URL, seconds of
-silence that count as "finished", minimum work time, on/off). Hotkey: `Ctrl/Cmd + Shift + P`.
+silence that count as "finished", minimum work time, seconds to ignore after a chat loads, on/off).
+Hotkey: `Ctrl/Cmd + Shift + P`.
 
 The notification body is a preview of the agent's last answer (best-effort DOM scraping), and the
 notification links back to that exact Arena session.
+
+#### What counts as "the agent finished"
+
+Rendering a conversation changes the DOM for seconds on end, exactly like an agent streaming an answer.
+So the watcher stays **unarmed** until the page has been silent for `settleSec` (default 3 s) after a
+load, and it disarms again on every URL change — opening or switching chats never pings. Once armed, a
+ping needs both of:
+
+- at least `minBusySec` (3 s) of work, then `quietSec` (5 s) of silence;
+- either a Stop/Cancel/streaming marker on screen, or — when there was none — at least 8 DOM changes,
+  so a caret blink, a tooltip or a hover style doesn't count as work.
+
+Two cases where the settle window is overridden, because waiting for silence would miss a real run:
+
+- **You send before the page settles** (a suggested prompt, a restored draft). Enter in the composer, a
+  form submit, or a click on a Send button arms the watcher and opens the run immediately.
+- **The chat you opened is still working.** A real Stop/streaming marker on screen during the settle
+  window starts a run straight away, so you get the ping when it ends. (If Arena exposes no such marker
+  in the DOM, that run is skipped — the script cannot tell it apart from the chat rendering.)
+
+Sending the *first* message of a new chat usually rewrites the URL; a run in flight survives that
+navigation instead of being written off as a page load.
+
+Still getting a ping on load because your tab renders slowly? Raise `settleSec` to 8–10 (alt-click the
+badge). Manual pings — badge click or `Ctrl/Cmd + Shift + P` — always work, armed or not.
 
 ### 2. One-liner
 
@@ -201,12 +227,20 @@ own access control. The webhook key is a secret in the URL — anyone who has it
 ## Tests
 
 ```bash
-npm test        # 18 tests: crypto, API, channels, CLI, dedupe, quiet hours
+npm test        # 37 tests: crypto, API, channels, CLI, dedupe, quiet hours, userscript detection
 ```
 
 The push test spins up a fake push service, then **decrypts the body the server sent** using the
 "phone's" private key and verifies the VAPID JWT signature — so the Web Push implementation is
 exercised end to end, not just called.
+
+`test/arena-userscript.mjs` runs the userscript itself in a `node:vm` context against a fake DOM and a
+virtual clock (no jsdom, so still zero dependencies), which makes the detection rules testable — and
+makes a 20-second chat load take microseconds. Must **not** ping: opening a chat, opening a long chat,
+switching chats, DOM noise, one-second blips, typing without sending. Must ping: a real run, a run that
+was already going when you opened the chat, a run whose Stop marker outlives the streaming, a send
+fired before the page settled, the first message of a new chat (which rewrites the URL), a second run
+after the cooldown, and the manual ping/hotkey.
 
 What is *not* tested here: a real FCM/APNs/Mozilla delivery to a physical device (needs outbound
 internet and a live subscription), and real Telegram/ntfy credentials. Those are covered by the
@@ -222,3 +256,4 @@ dashboard's **Test** buttons.
 - `lib/store.js` — JSON-file persistence with atomic writes.
 - `public/` — dashboard, PWA manifest, service worker, icons (generated by `npm run icons`).
 - `triggers/` — Arena userscript and the CLI wrapper.
+- `test/` — server + Web Push integration tests, and a fake-DOM harness that runs the userscript.

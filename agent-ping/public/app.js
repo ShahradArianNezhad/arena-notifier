@@ -307,7 +307,8 @@ function snippets(tab) {
         <button class="btn btn--ghost" data-copy-text="/arena.user.js">Copy script URL</button>
       </div>
       <p class="small" style="color:var(--dim)">Detects the “stop generating” state, ignores short pauses, and never
-      pings twice for the same message. Manual ping: <code>Ctrl/Cmd + Shift + P</code>.</p>
+      pings twice for the same message. Opening or switching chats doesn’t ping — the watcher waits for the page to
+      settle first. Manual ping: <code>Ctrl/Cmd + Shift + P</code>.</p>
     `;
   }
   if (tab === 'curl') {
